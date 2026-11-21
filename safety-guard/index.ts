@@ -291,7 +291,7 @@ export default function safetyGuard(pi: ExtensionAPI) {
 				let lastInputAt = Date.now();
 				let cachedWidth: number | undefined;
 				let cachedHeight: number | undefined;
-				let cachedLines: string[] | undefined;
+				let cachedLines: readonly string[] | undefined;
 				let cachedCommandWidth: number | undefined;
 				let cachedCommandLines: string[] | undefined;
 
@@ -334,7 +334,7 @@ export default function safetyGuard(pi: ExtensionAPI) {
 
 				return {
 					capturesViewportInput: true,
-					render(width: number): string[] {
+					render(width: number): readonly string[] {
 						const terminalHeight = tui.terminal.rows;
 						if (cachedLines && cachedWidth === width && cachedHeight === terminalHeight) return cachedLines;
 

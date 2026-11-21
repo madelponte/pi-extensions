@@ -8,15 +8,15 @@ This repository contains global extensions for the Pi coding agent. A single roo
 
 Before changing an extension, read Pi's extension documentation completely and follow the relevant cross-references and examples. In this environment, the primary references are:
 
-- Extension API: `/home/mdelponte/.pi/agent/install/releases/1.4.0/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`
-- Additional docs: `/home/mdelponte/.pi/agent/install/releases/1.4.0/node_modules/@earendil-works/pi-coding-agent/docs/`
-- Extension examples: `/home/mdelponte/.pi/agent/install/releases/1.4.0/node_modules/@earendil-works/pi-coding-agent/examples/extensions/`
+- Extension API: `/home/mdelponte/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`
+- Additional docs: `/home/mdelponte/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/docs/`
+- Extension examples: `/home/mdelponte/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/examples/extensions/`
 
 For custom TUI work, also read `docs/tui.md` and any linked keybinding/theme documentation. Prefer current Pi APIs and examples over assumptions from older versions.
 
 ## Compatibility baseline
 
-The extensions were last reviewed against Pi `1.5.0`. Before a future upgrade, read the installed package's `CHANGELOG.md` from this baseline forward, then re-run the extension load checks and targeted tests below. Pi 1.0 makes fullscreen TUI mode the default, so custom components must remain width-bounded and work in both fullscreen and regular modes. Custom tool parameters and details must remain JSON-compatible; tool parameter schemas must use JSON Schema features supported by `@earendil-works/pi-schema`. User-interaction tools should use `model-only` exposure. Custom TUI components must honor the injected `KeybindingsManager` for standard navigation and selection actions, derive displayed configurable-key hints from that manager, set `capturesViewportInput` when they consume fullscreen page/scroll keys, and set `blocked` metadata when waiting for an answer; `ask-user`'s direct 1–9 choice shortcuts and `safety-guard`'s deliberate `y`/`n` decisions are intentional fixed-key exceptions.
+The extensions were last reviewed against Pi `1.6.0`. Before a future upgrade, read the installed package's `CHANGELOG.md` from this baseline forward, then re-run the extension load checks and targeted tests below. Pi 1.0 makes fullscreen TUI mode the default, so custom components must remain width-bounded and work in both fullscreen and regular modes. Custom tool parameters and details must remain JSON-compatible; tool parameter schemas must use JSON Schema features supported by `@earendil-works/pi-schema`. User-interaction tools should use `model-only` exposure. Custom TUI components must honor the injected `KeybindingsManager` for standard navigation and selection actions, derive displayed configurable-key hints from that manager, set `capturesViewportInput` when they consume fullscreen page/scroll keys, and set `blocked` metadata when waiting for an answer; `ask-user`'s direct 1–9 choice shortcuts and `safety-guard`'s deliberate `y`/`n` decisions are intentional fixed-key exceptions.
 
 ## Repository layout
 
@@ -40,6 +40,7 @@ Pi auto-discovers top-level `*.ts` extensions and extension directories containi
 - Start long-lived resources during session lifecycle events, not extension factory initialization, and clean them up in `session_shutdown`.
 - Use TypeBox schemas for custom tool parameters. Keep Google compatibility requirements from Pi's docs in mind when adding enums.
 - Use Pi's output truncation helpers for tools that can return large results. File-mutating custom tools must participate in `withFileMutationQueue`.
+- Treat `render()` output as read-only, including output from child components and `super.render()`. Pi caches these arrays; copy before modifying and return a new array when the output changes.
 - Components that draw a text cursor must use `CURSOR_MARKER` and `renderFakeCursor()` as documented; wrappers around `Editor` or `Input` must propagate focus.
 - Update the extension's `README.md` whenever configuration, commands, safety policy, or setup behavior changes.
 - Run `git diff --check` before finishing.
@@ -75,7 +76,7 @@ pi --no-extensions --offline --list-models -e ./ask-user/index.ts
 pi --no-extensions --offline --list-models -e ./safety-guard/index.ts
 ```
 
-`ask-user` currently has no automated test suite. Validate its control flow statically, then use `/reload` and exercise the affected tool interactively when practical. For `ask-user`, cover open-ended and multiple-choice paths, cancellation, custom responses, narrow rendering, remapped selection keys, RPC dialogs, and non-UI fallback.
+Both extensions have offline integration tests; see their READMEs for commands. Use `/reload` and exercise the affected tool interactively when practical. For `ask-user`, cover open-ended and multiple-choice paths, cancellation, custom responses, narrow rendering, remapped selection keys, RPC dialogs, and non-UI fallback.
 
 ## Finishing work
 

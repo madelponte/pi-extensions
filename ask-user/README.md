@@ -1,6 +1,6 @@
 # Ask User
 
-> Compatibility: reviewed against Pi 1.5.0.
+> Compatibility: reviewed against Pi 1.6.0.
 
 Registers the sequential, model-only `ask_user` tool for blocking clarification questions. Model-only exposure keeps the tool available to the model while preventing nested tool and codemode calls from opening a blocking user interaction.
 
@@ -13,3 +13,14 @@ Registers the sequential, model-only `ask_user` tool for blocking clarification 
 - In JSON, print, or other non-UI modes, it returns an unavailable result rather than hanging.
 
 Cancelling the dialog or aborting the active turn returns a cancelled result. After editing the extension, run `/reload` before interactive verification.
+
+## Tests
+
+From this repository, pass the installed Pi package directory (adjust for your installation):
+
+```bash
+node ask-user/extension-test.ts \
+  ~/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent
+```
+
+The offline test uses Pi's loader and TUI components to check cached redraws, response editing, and narrow rendering. It does not start a Pi session or make model or MCP calls.

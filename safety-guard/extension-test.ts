@@ -22,7 +22,7 @@ const require = createRequire(resolve(packageRoot, "package.json"));
 const { visibleWidth } = await import(pathToFileURL(require.resolve("@earendil-works/pi-tui")).href);
 
 type Component = {
-	render(width: number): string[];
+	render(width: number): readonly string[];
 	handleInput(data: string): void;
 	dispose(): void;
 	capturesViewportInput: boolean;
@@ -157,8 +157,13 @@ test("TUI timeout denies, changes mode, and subsequent prompts are skipped", asy
 	const h = await harness();
 	t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1000 });
 	const result = h.tool();
-	assert.match(h.component.render(100).join("\n"), /30:00.*unattended/);
-	t.mock.timers.tick(APPROVAL_TIMEOUT_MS - 1);
+	const initial = Object.freeze(h.component.render(100));
+	assert.match(initial.join("\n"), /30:00.*unattended/);
+	assert.strictEqual(h.component.render(100), initial);
+	t.mock.timers.tick(1000);
+	assert.match(h.component.render(100).join("\n"), /29:59.*unattended/);
+	assert.match(initial.join("\n"), /30:00.*unattended/);
+	t.mock.timers.tick(APPROVAL_TIMEOUT_MS - 1000 - 1);
 	assert.equal(h.notifications.length, 0);
 	t.mock.timers.tick(1);
 	assert.match((await result).reason, /timed out.*switched to unattended/);
@@ -201,9 +206,10 @@ test("TUI remains width-bounded and honors remapped scrolling/cancellation", asy
 		assert.ok(lines.every((line) => visibleWidth(line) <= width));
 		assert.ok(lines.length < h.tui.terminal.rows);
 	}
-	h.component.render(100);
+	const initial = Object.freeze(h.component.render(100));
 	h.component.handleInput("j");
 	assert.match(h.component.render(100).join("\n"), /visual lines 2-/);
+	assert.match(initial.join("\n"), /visual lines 1-/);
 	h.component.handleInput("]");
 	assert.match(h.component.render(100).join("\n"), /visual lines 7-13 of 13/); // clamped at the last page
 	h.component.handleInput("[");

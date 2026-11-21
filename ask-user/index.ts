@@ -186,7 +186,7 @@ export default function askUser(pi: ExtensionAPI) {
 				let layout: { windowHeight: number; maxOffset: number; ranges: Array<{ start: number; end: number }> } | undefined;
 				let cachedWidth: number | undefined;
 				let cachedRows: number | undefined;
-				let cachedLines: string[] | undefined;
+				let cachedLines: readonly string[] | undefined;
 
 				// Guard against duplicate done() calls (e.g. a stray key that
 				// arrives after the answer is submitted but before unmount).
@@ -369,7 +369,7 @@ export default function askUser(pi: ExtensionAPI) {
 					}
 				}
 
-				function render(width: number): string[] {
+				function render(width: number): readonly string[] {
 					const terminalRows = tui.terminal.rows;
 					if (cachedLines && cachedWidth === width && cachedRows === terminalRows) return cachedLines;
 
@@ -416,6 +416,7 @@ export default function askUser(pi: ExtensionAPI) {
 						footer.push(fit(theme.fg("muted", "Your response:")));
 						const margin = renderWidth >= 3 ? " " : "";
 						const editorWidth = Math.max(1, renderWidth - visibleWidth(margin));
+						// Add the margin to our own footer; the editor owns its render output.
 						for (const line of editor.render(editorWidth)) footer.push(`${margin}${line}`);
 						if (validationError) {
 							footer.push(fit(theme.fg("warning", "Please enter a response.")));
