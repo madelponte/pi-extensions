@@ -8,15 +8,15 @@ This repository contains global extensions for the Pi coding agent. A single roo
 
 Before changing an extension, read Pi's extension documentation completely and follow the relevant cross-references and examples. In this environment, the primary references are:
 
-- Extension API: `/home/mdelponte/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`
-- Additional docs: `/home/mdelponte/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/docs/`
-- Extension examples: `/home/mdelponte/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent/examples/extensions/`
+- Extension API: `/home/mdelponte/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`
+- Additional docs: `/home/mdelponte/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/docs/`
+- Extension examples: `/home/mdelponte/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/examples/extensions/`
 
 For custom TUI work, also read `docs/tui.md` and any linked keybinding/theme documentation. Prefer current Pi APIs and examples over assumptions from older versions.
 
 ## Compatibility baseline
 
-The extensions were last reviewed against Pi `1.6.0`. Before a future upgrade, read the installed package's `CHANGELOG.md` from this baseline forward, then re-run the extension load checks and targeted tests below. Pi 1.0 makes fullscreen TUI mode the default, so custom components must remain width-bounded and work in both fullscreen and regular modes. Custom tool parameters and details must remain JSON-compatible; tool parameter schemas must use JSON Schema features supported by `@earendil-works/pi-schema`. User-interaction tools should use `model-only` exposure. Custom TUI components must honor the injected `KeybindingsManager` for standard navigation and selection actions, derive displayed configurable-key hints from that manager, set `capturesViewportInput` when they consume fullscreen page/scroll keys, and set `blocked` metadata when waiting for an answer; `ask-user`'s direct 1–9 choice shortcuts and `safety-guard`'s deliberate `y`/`n` decisions are intentional fixed-key exceptions.
+The extensions were last reviewed against Pi `1.7.0`. Before a future upgrade, read the installed package's `CHANGELOG.md` from this baseline forward, then re-run the extension load checks and targeted tests below. Pi 1.0 makes fullscreen TUI mode the default, so custom components must remain width-bounded and work in both fullscreen and regular modes. Custom tool parameters and details must remain JSON-compatible; tool parameter schemas must use JSON Schema features supported by `@earendil-works/pi-schema`. User-interaction tools should use `model-only` exposure. Custom TUI components must honor the injected `KeybindingsManager` for standard navigation and selection actions, derive displayed configurable-key hints from that manager, set `capturesViewportInput` when they consume fullscreen page/scroll keys, and set `blocked` metadata when waiting for an answer (standard `select`/`input` dialogs report `"question"` and `confirm` reports `"permission"` by default; pass `blockedKind` when that default is wrong); `ask-user`'s direct 1–9 choice shortcuts and `safety-guard`'s deliberate `y`/`n` decisions are intentional fixed-key exceptions.
 
 ## Repository layout
 
@@ -37,6 +37,7 @@ Pi auto-discovers top-level `*.ts` extensions and extension directories containi
 - In `before_agent_start` handlers, branch on `event.messageType` before reading user-only `prompt` or `images`; Pi 1.2 also emits this event for custom-message runs.
 - Tools that can invoke other tools must declare `reachesTools`; ordinary tools should omit it.
 - Guard dialogs with `ctx.hasUI`; distinguish TUI-only custom components with `ctx.mode === "tui"`.
+- Resolve the agent directory (`PI_CODING_AGENT_DIR`, which Pi 1.7's `--agent-dir` flag sets after modules load) inside the extension factory or later, never in a module-level constant.
 - Start long-lived resources during session lifecycle events, not extension factory initialization, and clean them up in `session_shutdown`.
 - Use TypeBox schemas for custom tool parameters. Keep Google compatibility requirements from Pi's docs in mind when adding enums.
 - Use Pi's output truncation helpers for tools that can return large results. File-mutating custom tools must participate in `withFileMutationQueue`.

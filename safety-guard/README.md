@@ -1,6 +1,6 @@
 # Safety Guard
 
-> Compatibility: reviewed against Pi 1.6.0.
+> Compatibility: reviewed against Pi 1.6.1.
 
 Confirms before destructive Bash commands and before Git commands that may change repository state. Common read-only Git commands such as `status`, `diff`, `log`, and `show` run without confirmation. Unknown Git subcommands are treated as mutating. Approval prompts expire after **30 minutes**, denying the command and switching to **unattended deny-and-continue** mode. In non-UI modes, commands requiring approval are always blocked. The guard intercepts Pi's built-in `bash` tool; it does not inspect PowerShell or commands executed by MCP/custom tools.
 
@@ -40,6 +40,8 @@ Logs are append-only JSONL files under:
 ```text
 ${PI_CODING_AGENT_DIR:-~/.pi/agent}/logs/safety-guard/YYYY-MM-DD.jsonl
 ```
+
+Pi's `--agent-dir <dir>` flag sets `PI_CODING_AGENT_DIR` before extensions load, so it moves the audit directory too. When reviewing logs from a separate profile, pass that profile's `logs/safety-guard` path to `review-log.ts`.
 
 The directory and files are forced to local-only permissions (`0700` and `0600`). Each evaluated call records a timestamp, schema/ruleset version, session and tool-call identifiers, working directory, safety/UI modes, exact command and SHA-256 fingerprint, structured scanner decision and stable rule ID, approval outcome when applicable, and execution completion metadata. Command output, prompts, environment variables, and tool results are not logged. Nested built-in Bash calls include their parent tool-call ID.
 
@@ -130,7 +132,7 @@ Run the offline integration tests from this repository, passing the installed Pi
 
 ```bash
 node safety-guard/extension-test.ts \
-  ~/.pi/agent/install/releases/1.6.0/node_modules/@earendil-works/pi-coding-agent
+  ~/.pi/agent/install/releases/1.6.1/node_modules/@earendil-works/pi-coding-agent
 pi --no-extensions --offline --list-models -e ./safety-guard/index.ts
 ```
 
