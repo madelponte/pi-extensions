@@ -19,6 +19,9 @@ import { ApprovalDeadline, DENIAL_GUIDANCE, DenialTracker, MAX_REPEATED_DENIALS 
  */
 const DELIBERATE_KEY_PAUSE_MS = 400;
 
+/** Input shape of the background-bash extension's `bash_background` tool. */
+type BackgroundBashInput = { command: string };
+
 function commandForDisplay(command: string): string {
 	return command
 		.replace(/\r\n/g, "\n")
@@ -190,8 +193,13 @@ export default function safetyGuard(pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
-		if (!isToolCallEventType("bash", event)) return;
-		const command = event.input.command;
+		let command: string;
+		if (isToolCallEventType("bash", event)) command = event.input.command;
+		else if (isToolCallEventType<"bash_background", BackgroundBashInput>("bash_background", event)) {
+			// Background jobs run the same shell commands; scan them identically.
+			command = event.input.command;
+			if (typeof command !== "string") return { block: true, reason: "Safety guard could not read the background command." };
+		} else return;
 		const analysis = analyzeCommand(command);
 		const captureMode = auditMode;
 		if (captureMode === "all" || (captureMode === "catches" && analysis.decision === "review")) {

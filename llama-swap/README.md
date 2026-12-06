@@ -1,5 +1,7 @@
 # llama-swap model discovery for Pi
 
+> Compatibility: reviewed against Pi 1.8.0.
+
 Registers a Pi chat provider for each configured llama-swap instance. At startup and `/reload` it reads `GET <baseUrl>/models`; opening `/model` refreshes the catalog again. Discovery doesn't send prompts, start models, or write to `models.json`. Unloaded models and advertised aliases are selectable by their server IDs. Explicitly non-chat entries (e.g. audio-only Whisper) are skipped.
 
 ## Setup
@@ -67,4 +69,4 @@ Some servers don't report context limits for unloaded models. The catalog also n
 
 ## Validation
 
-From the extensions repository, run `node llama-swap/test.ts /path/to/node_modules/@earendil-works/pi-coding-agent` (Pi 1.7, Node 22+). Tests use a loopback fixture and temporary agent directory. `pi --no-extensions --offline --list-models -e ./llama-swap/index.ts` checks loading without discovery.
+From the extensions repository, run `node llama-swap/test.ts /path/to/node_modules/@earendil-works/pi-coding-agent` (Node 22+). Tests exercise Pi's loader and model runtime using a loopback fixture and temporary agent directory. `pi --no-extensions --offline --list-models -e ./llama-swap/index.ts` checks loading without discovery.

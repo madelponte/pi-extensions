@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { APPROVAL_TIMEOUT_MS } from "./runtime.ts";
 
@@ -194,6 +195,31 @@ test("TUI preserves deliberate-key approval, Enter rejection, and timer cleanup"
 	assert.equal(h.renders, renders);
 	assert.equal(h.notifications.length, 0);
 	assert.equal(getEventListeners(h.controller.signal, "abort").length, 0);
+});
+
+test("TUI requires a deliberate decision with xterm modifyOtherKeys and CSI-u input", async (t) => {
+	const h = await harness();
+	t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1000 });
+	let finished = false;
+	const result = h.tool().then((value) => { finished = true; return value; });
+	const shiftedYes = "\x1b[27;2;89~"; // xterm modifyOtherKeys: Shift+Y
+	h.component.handleInput(shiftedYes); // Typed ahead; must not approve.
+	await setImmediate();
+	assert.equal(finished, false);
+
+	t.mock.timers.tick(400);
+	h.component.handleInput("\x1b[27;5;121~"); // Ctrl+Y isn't an approval.
+	await setImmediate();
+	assert.equal(finished, false);
+
+	t.mock.timers.tick(400);
+	h.component.handleInput(shiftedYes);
+	assert.equal(await result, undefined);
+
+	const denied = h.tool();
+	t.mock.timers.tick(400);
+	h.component.handleInput("\x1b[110;2u"); // CSI-u: Shift+N
+	assert.match((await denied).reason, /User declined/);
 });
 
 test("TUI remains width-bounded and honors remapped scrolling/cancellation", async (t) => {
@@ -397,4 +423,38 @@ test("audit modes capture catches or all Bash decisions without affecting guard 
 	assert.ok(records.some((record) => record.event === "resolution" && record.outcome === "denied-unattended"));
 	assert.ok(records.some((record) => record.event === "execution_end" && record.durationMs === 4));
 	assert.ok(records.every((record) => record.command !== "echo not-logged"));
+});
+
+test("bash_background commands are scanned exactly like built-in bash", async (t) => {
+	const h = await harness();
+	await h.command("unattended");
+	// Positive: guarded commands are denied for the background tool too.
+	for (const command of ["rm -rf /nonexistent-safety-guard-test", "git push", "sudo true", "kill 1"]) {
+		const result = await h.tool(command, "bash_background");
+		assert.equal(result?.block, true, command);
+		assert.match(result.reason, /deny-and-continue/);
+	}
+	// Negative: permitted commands, including long watchers and /tmp cleanup, run.
+	for (const command of ["python3 scripts/qual/watch.py 42", "git status", "rm /tmp/nonexistent-safety-guard-test", "sleep 5; echo done"]) {
+		assert.equal(await h.tool(command, "bash_background"), undefined, command);
+	}
+	// Unrelated tools with a command field are still ignored.
+	assert.equal(await h.tool("rm /nonexistent-safety-guard-test", "other_tool"), undefined);
+	// A malformed background input fails closed.
+	const malformed = await h.emit("tool_call", { type: "tool_call", toolName: "bash_background", toolCallId: "bad", input: { command: 42 } });
+	assert.equal(malformed.block, true);
+
+	// Interactive mode prompts for background commands, with the same deliberate approval.
+	await h.command("interactive");
+	t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1000 });
+	const pending = h.tool("git push", "bash_background");
+	assert.match(h.component.render(100).join("\n"), /git push/);
+	t.mock.timers.tick(400);
+	h.component.handleInput("y");
+	assert.equal(await pending, undefined);
+	assert.equal(h.prompts, 1);
+
+	// No-UI mode still fails closed.
+	const print = await harness("print");
+	assert.match((await print.tool("git push", "bash_background")).reason, /approval is unavailable/);
 });

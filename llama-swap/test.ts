@@ -48,10 +48,11 @@ test("server effort lists control Pi's picker and enable the request field over 
 	assert.equal(malformed.thinkingLevelMap, undefined);
 });
 
-// Exercise Pi's real loader with no user configuration or external network requests.
+// Exercise Pi's real loader and model runtime with no user configuration or external network requests.
 test("per-instance auth and refresh, failure isolation, and offline startup", async (t) => {
 	const packageRoot = process.argv[2];
 	assert.ok(packageRoot, "Pass the installed Pi package directory");
+	const { ModelRuntime } = await import(pathToFileURL(resolve(packageRoot, "dist/index.js")).href);
 	const { loadExtensions } = await import(pathToFileURL(resolve(packageRoot, "dist/core/extensions/loader.js")).href);
 	const dir = await mkdtemp(join(tmpdir(), "pi-llama-swap-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
@@ -80,17 +81,35 @@ test("per-instance auth and refresh, failure isolation, and offline startup", as
 	assert.deepEqual(loaded.errors, []);
 	const registrations = loaded.runtime.pendingProviderRegistrations;
 	assert.deepEqual(registrations.map(r => r.name).sort(), ["one", "two"]);
-	const config = registrations.find(r => r.name === "one").config;
-	assert.equal(config.apiKey, "$SWAP_TEST_KEY");
-	assert.equal(config.models[0].contextWindow, 1000);
-	assert.equal(config.models[0].maxTokens, 60);
+	const runtime = await ModelRuntime.create({
+		authPath: join(dir, "auth.json"),
+		modelsPath: null,
+		modelsStorePath: join(dir, "models-store.json"),
+		refreshOnCreate: false,
+	});
+	for (const { name, config } of registrations) runtime.registerProvider(name, config);
+	assert.equal(runtime.getProvider("broken"), undefined);
+	const model = runtime.getModel("one", "old");
+	assert.ok(model);
+	assert.equal(model.contextWindow, 1000);
+	assert.equal(model.maxTokens, 60);
+	assert.equal((await runtime.getAuth("one"))?.auth?.apiKey, "test-only");
+	assert.equal((await runtime.getAvailable("two"))[0]?.id, "old");
+
+	const modelIds = () => runtime.getModels("one").map((model) => model.id);
+	const refresh = (allowNetwork: boolean) => runtime.refresh({
+		providers: ["one"], allowNetwork, force: true, signal: AbortSignal.timeout(5000),
+	});
 	ids = ["new"];
-	const refresh = (allowNetwork: boolean) => config.refreshModels({ allowNetwork, signal: new AbortController().signal });
-	assert.equal((await refresh(false))[0].id, "old");
-	assert.deepEqual((await refresh(true)).map(m => m.id), ["new"]);
+	assert.equal((await refresh(false)).errors.size, 0);
+	assert.deepEqual(modelIds(), ["old"]);
+	assert.equal((await refresh(true)).errors.size, 0);
+	assert.deepEqual(modelIds(), ["new"]);
 	down = true;
-	await assert.rejects(refresh(true), /HTTP 401/);
-	assert.equal((await refresh(false))[0].id, "new");
+	assert.match((await refresh(true)).errors.get("one")?.message ?? "", /HTTP 401/);
+	assert.deepEqual(modelIds(), ["new"]);
+	assert.equal((await refresh(false)).errors.size, 0);
+	assert.deepEqual(modelIds(), ["new"]);
 	process.env.PI_OFFLINE = "1";
 	const offline = await load();
 	assert.deepEqual(offline.errors, []);

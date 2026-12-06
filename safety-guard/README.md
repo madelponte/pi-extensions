@@ -1,8 +1,8 @@
 # Safety Guard
 
-> Compatibility: reviewed against Pi 1.6.1.
+> Compatibility: reviewed against Pi 1.8.0.
 
-Confirms before destructive Bash commands and before Git commands that may change repository state. Common read-only Git commands such as `status`, `diff`, `log`, and `show` run without confirmation. Unknown Git subcommands are treated as mutating. Approval prompts expire after **30 minutes**, denying the command and switching to **unattended deny-and-continue** mode. In non-UI modes, commands requiring approval are always blocked. The guard intercepts Pi's built-in `bash` tool; it does not inspect PowerShell or commands executed by MCP/custom tools.
+Confirms before destructive Bash commands and before Git commands that may change repository state. Common read-only Git commands such as `status`, `diff`, `log`, and `show` run without confirmation. Unknown Git subcommands are treated as mutating. Approval prompts expire after **30 minutes**, denying the command and switching to **unattended deny-and-continue** mode. In non-UI modes, commands requiring approval are always blocked. The guard intercepts Pi's built-in `bash` tool and the [background-bash](../background-bash/README.md) extension's `bash_background` tool, applying identical rules, prompts, and denials to both; it does not inspect PowerShell or commands executed by MCP/other custom tools.
 
 ## Modes and unattended sessions
 
@@ -115,7 +115,7 @@ In the TUI, approval uses a height-bounded command preview so long commands do n
 - `runtime-test.ts` — fake-clock tests for deadlines, cancellation, cleanup, and review-data limits.
 - `audit-log-test.ts` — audit serialization, permissions, ordering, cap, and fingerprint tests.
 - `review-log-test.ts` — report grouping, candidate selection, deduplication, and replay tests.
-- `extension-test.ts` — offline integration tests using the installed Pi loader and mocked TUI/RPC contexts.
+- `extension-test.ts` — offline integration tests using the installed Pi loader and mocked TUI/RPC contexts, including `bash_background` interception.
 
 ## Tests
 
@@ -132,10 +132,10 @@ Run the offline integration tests from this repository, passing the installed Pi
 
 ```bash
 node safety-guard/extension-test.ts \
-  ~/.pi/agent/install/releases/1.6.1/node_modules/@earendil-works/pi-coding-agent
+  ~/.local/lib/node_modules/@earendil-works/pi-coding-agent
 pi --no-extensions --offline --list-models -e ./safety-guard/index.ts
 ```
 
-The integration suite uses Pi's loader, real key parsing/width utilities, mocked UI/context, and Node's fake timers; no model, MCP, shell command, or real 30-minute wait is involved. It covers timeout transitions in TUI/RPC, late approvals, explicit mode changes, no-UI denial, retry-loop stopping, run summaries, shutdown/reload behavior, deliberate keys, remapped navigation/cancellation, narrow rendering, and cached redraws. Node may print an experimental warning for its MockTimers API.
+The integration suite uses Pi's loader, real key parsing/width utilities, mocked UI/context, and Node's fake timers; no model, MCP, shell command, or real 30-minute wait is involved. It covers timeout transitions in TUI/RPC, late approvals, explicit mode changes, no-UI denial, retry-loop stopping, run summaries, shutdown/reload behavior, deliberate keys (including xterm modifyOtherKeys and CSI-u input), remapped navigation/cancellation, narrow rendering, and cached redraws. Node may print an experimental warning for its MockTimers API.
 
 For a live smoke test after `/reload`, use harmless/nonexistent targets: verify an interactive guarded command can be denied, `/safety unattended` denies immediately while read-only commands still work, and `/safety interactive` restores prompting. Check both fullscreen and regular TUI layouts. The automated fake-clock tests exercise the full 30-minute expiry without lowering the production timeout.
