@@ -73,6 +73,8 @@ export interface Job {
 	matchCount: number;
 	notifyError?: string;
 	killedBy?: KillSource;
+	/** Members of the job's process group were still running when it ended on its own; they are not tracked. */
+	leftRunning?: boolean;
 }
 
 export interface OutputRead {
@@ -413,9 +415,9 @@ export class JobManager {
 		if (job.notifyPattern) this.queueMatches(job, internal, internal.lines.push());
 		this.closeLog(internal);
 		for (const wake of internal.outputListeners) wake();
-		// A shell can exit normally with surviving members of its group. Reap that group too,
-		// without changing the shell's reported status.
-		if (!internal.killTimer && !job.killedBy && this.hasProcessGroup(job)) this.terminate(job, internal, KILL_GRACE_MS);
+		// Like Pi's built-in bash tool, a normal exit leaves intentionally detached descendants
+		// (`nohup cmd &`) running. The shell is already reaped here, so a live group means survivors.
+		if (!internal.killTimer && !job.killedBy && this.hasProcessGroup(job)) job.leftRunning = true;
 		this.maybeFinalize(job, internal);
 	}
 

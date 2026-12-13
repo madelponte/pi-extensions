@@ -187,6 +187,32 @@ test("kill still escalates when the shell closes its pipes before a descendant s
 	}
 });
 
+test("a normal exit leaves detached group members running and reports them", { skip: process.platform === "win32" }, async () => {
+	const h = makeManager("left-running");
+	const job = await h.start("nohup sleep 30 >/dev/null 2>&1 & echo $!");
+	await h.finished(job);
+	const daemon = Number(h.manager.tail(job.id, 100).trim());
+	assert.ok(daemon > 0);
+	try {
+		assert.equal(job.status, "exited");
+		assert.equal(job.exitCode, 0);
+		assert.equal(job.leftRunning, true);
+		assert.deepEqual(h.exits, [job]);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		assert.equal(process.kill(daemon, 0), true, "the nohup'd process survives the job");
+	} finally {
+		try { process.kill(-job.pid!, "SIGKILL"); } catch { /* already gone */ }
+	}
+});
+
+test("jobs without surviving group members do not report any", async () => {
+	const h = makeManager("none-left");
+	const job = await h.start("sleep 0.1 & wait; echo done");
+	await h.finished(job);
+	assert.equal(job.status, "exited");
+	assert.equal(job.leftRunning, undefined);
+});
+
 test("timeout kills the job and marks it timed out", async () => {
 	const h = makeManager("timeout");
 	const job = await h.start("sleep 30", { timeoutSeconds: 1 });

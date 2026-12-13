@@ -27,7 +27,7 @@ Directories are `0700` and logs `0600`. Logs are created exclusively so a new jo
 
 Notifications are `background-job` custom messages. They are delivered as steering messages: when Pi is idle they start a new turn, and while the model is working they arrive before its next model call.
 
-- **Exit:** status (exit code, killed, timed out), duration, any pending pattern matches, the last 40 lines (≤ 4 KB), and the log path. Sent when the job exits on its own or hits `timeout_seconds`. It is not sent when `notify_on_exit` is false, when the model stops the job with `bash_kill`, or when a `bash_output` wait successfully returns the job's final status. Failed or cancelled waits don't suppress it.
+- **Exit:** status (exit code, killed, timed out), duration, any pending pattern matches, a note when the job left processes running (see [Lifecycle](#lifecycle)), the last 40 lines (≤ 4 KB), and the log path. Sent when the job exits on its own or hits `timeout_seconds`. It is not sent when `notify_on_exit` is false, when the model stops the job with `bash_kill`, or when a `bash_output` wait successfully returns the job's final status. Failed or cancelled waits don't suppress it.
 - **Pattern match:** complete output lines matching `notify_pattern`. While a job is running, batches wait at least 2 s and are sent at most once per 15 s per job, up to 40 lines and 4 KiB of matching output per preview, including previews attached to exit notices. Older lines are counted rather than shown, and an oversized line can be shown in part. After 25 pattern messages, pattern wake-ups for that job turn off and the exit notification remains. Unfiltered, untruncated reads suppress pending batches when the entire batch has been shown. Pending matches at exit are included with the exit notification, or sent on their own if that notification is off or a `bash_output` wait observed the exit.
 - **User kill** through `/jobs` records an exit message without starting a turn.
 
@@ -36,7 +36,8 @@ In the TUI, messages render as a compact card with the last few lines; expand th
 ## Lifecycle
 
 - Jobs keep running when the model ends its turn.
-- Jobs are stopped when the session runtime shuts down: quitting Pi, `/reload`, `/new`, `/resume`, `/fork`, or `/clone`. No notifications are sent for these kills. On Unix, cleanup signals the process group, including members that remain after the shell exits on its own. On Windows, only the shell process is signaled. A synchronous SIGKILL on process `exit` backs this up.
+- A job ends when its shell exits. As with Pi's built-in `bash` tool, processes the command detached (`nohup cmd &`, `cmd &` with redirected output, `setsid`) are not signaled and keep running. They are no longer tracked: no status, notifications, `bash_kill`, or shutdown cleanup. When members of the job's process group are still alive at exit, the exit notification, `bash_output`, and `/jobs show` report it with the process group ID (the job's PID) so they can be found or stopped manually. To keep a long-lived process tracked and matched against `notify_pattern`, make it the job's command (for example `watch.py 42 | tee watch.log`).
+- Running jobs are stopped when the session runtime shuts down: quitting Pi, `/reload`, `/new`, `/resume`, `/fork`, or `/clone`. No notifications are sent for these kills. On Unix, cleanup, `bash_kill`, and `timeout_seconds` signal the job's whole process group; descendants that moved to their own group with `setsid` are not reached. On Windows, only the shell process is signaled. A synchronous SIGKILL on process `exit` backs this up.
 - Jobs are not re-attached after a restart or resume. Their logs remain on disk.
 - At most 16 jobs may run at once per session.
 - `bash_background` refuses to run in print and JSON modes, where the process exits before a job could report back.
@@ -78,7 +79,7 @@ node background-bash/extension-test.ts ~/.local/lib/node_modules/@earendil-works
 pi --no-extensions --offline --list-models -e ./background-bash/index.ts
 ```
 
-`jobs-test.ts` exercises real, harmless shell processes, including split-line reads, regex deadlines, process-group escalation, timeout overflow rejection, and log ID collisions. `extension-test.ts` loads the extension through Pi's loader with a mocked context and checks tools, spawn failures, bounded notifications, exit delivery after a failed wait, shutdown cleanup, non-UI refusal, and renderer width bounds. Neither test starts a Pi session or calls a model or MCP server.
+`jobs-test.ts` exercises real, harmless shell processes, including split-line reads, regex deadlines, process-group escalation, detached processes surviving a normal exit, timeout overflow rejection, and log ID collisions. `extension-test.ts` loads the extension through Pi's loader with a mocked context and checks tools, spawn failures, bounded notifications, exit delivery after a failed wait, shutdown cleanup, non-UI refusal, and renderer width bounds. Neither test starts a Pi session or calls a model or MCP server.
 
 ## Layout
 

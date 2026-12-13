@@ -49,6 +49,7 @@ export interface JobSnapshot {
 	notifyOnExit: boolean;
 	timeoutSeconds?: number;
 	killedBy?: string;
+	leftRunning?: boolean;
 }
 
 export interface NotificationDetails {
@@ -81,7 +82,12 @@ function snapshot(job: Job): JobSnapshot {
 		notifyOnExit: job.notifyOnExit,
 		timeoutSeconds: job.timeoutSeconds,
 		killedBy: job.killedBy,
+		leftRunning: job.leftRunning,
 	};
+}
+
+function leftRunningNote(job: Job): string {
+	return `Processes started by this job were still running when it ended (process group ${job.pid}); they are not tracked or stopped by this extension.`;
 }
 
 /** Footer status for running jobs; `style` colors it. */
@@ -261,6 +267,7 @@ export default function backgroundBash(pi: ExtensionAPI) {
 				partial ? "[First shown matching line truncated]" : undefined,
 				...lines,
 				job.notifyError ? `Pattern notifications disabled: ${job.notifyError}` : undefined,
+				job.leftRunning ? leftRunningNote(job) : undefined,
 				outputSummary,
 				`Full log: ${job.logPath}`,
 			].filter((line) => line !== undefined).join("\n");
@@ -324,6 +331,7 @@ export default function backgroundBash(pi: ExtensionAPI) {
 			"Start a bash command in the background and return immediately with a job ID. Output (stdout+stderr) goes to a log file. " +
 			"When the job ends, a message with its status and last output is delivered automatically, starting a new turn if the agent is idle. " +
 			"With notify_pattern, matching output lines are delivered the same way while the job runs. Jobs survive the end of a turn and are killed when Pi exits or the session is replaced or reloaded. " +
+			"Processes the command detaches (nohup cmd &, setsid) keep running after it exits but are then untracked; to keep a process tracked, run it as the command itself. " +
 			"Use bash_output to read or wait for output, bash_kill to stop a job, and bash_jobs to list jobs.",
 		promptSnippet: "Run long commands (deployments, watchers, servers) in the background and get notified on exit or matching output",
 		promptGuidelines: [
@@ -427,6 +435,7 @@ export default function backgroundBash(pi: ExtensionAPI) {
 					waited === "aborted" ? "Wait aborted." : undefined,
 					filter && read ? `${read.matchedLines ?? 0} line(s) matching /${filter.source}/ in ${since === "all" ? "the whole log" : "new output"}.` : undefined,
 					job.notifyError ? `Pattern notifications disabled: ${job.notifyError}` : undefined,
+					job.leftRunning ? leftRunningNote(job) : undefined,
 				].filter(Boolean).join(" ");
 				const omitted = read?.skippedBytes || read?.omittedLines || truncation.truncated
 					? `[Earlier output omitted: showing ${truncation.outputLines} line(s), ${formatSize(truncation.outputBytes)}. Full log: ${job.logPath}]`
@@ -511,6 +520,7 @@ export default function backgroundBash(pi: ExtensionAPI) {
 			job.timeoutSeconds ? `Timeout: ${job.timeoutSeconds}s` : undefined,
 			job.notifyPattern ? `Wake pattern: /${job.notifyPattern.source}/` : undefined,
 			job.notifyError ? `Pattern notifications disabled: ${job.notifyError}` : undefined,
+			job.leftRunning ? leftRunningNote(job) : undefined,
 			`Log: ${job.logPath}`,
 		];
 		return lines.filter((line) => line !== undefined).join("\n");

@@ -107,6 +107,23 @@ test("exit notification triggers a turn with status and output tail", async () =
 	await h.emit("session_shutdown", { reason: "quit" });
 });
 
+test("exit notification reports untracked processes the job left running", { skip: process.platform === "win32" }, async () => {
+	const h = await harness();
+	await h.call("bash_background", { command: "nohup sleep 30 >/dev/null 2>&1 & echo started" });
+	await h.waitForSent(1);
+	const { message } = h.sent[0];
+	const pid = message.details.job.pid;
+	try {
+		assert.match(message.content, /exited with code 0/);
+		assert.match(message.content, new RegExp(`still running when it ended \\(process group ${pid}\\)`));
+		assert.equal(message.details.job.leftRunning, true);
+		await h.emit("session_shutdown", { reason: "quit" });
+		assert.equal(process.kill(-pid, 0), true, "shutdown does not signal a finished job's group");
+	} finally {
+		try { process.kill(-pid, "SIGKILL"); } catch { /* already gone */ }
+	}
+});
+
 test("asynchronous launch failures are tool errors, not start or exit notices", async () => {
 	const h = await harness();
 	try {
