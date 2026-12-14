@@ -10,6 +10,7 @@ After updating the extension, run `/reload` to activate it.
 
 | Command | Behavior |
 | --- | --- |
+| `/safety off` | Disable approval checks for new `bash` and `bash_background` calls in this UI session. Cancel pending approvals without running those commands. |
 | `/safety unattended` | Immediately deny guarded commands without prompting; leave permitted commands unchanged. Also cancels any pending safety approval. |
 | `/safety interactive` | Restore approval prompts with a 30-minute deadline. Never replays previously blocked commands. |
 | `/safety status` or `/safety` | Show the current mode, timeout, audit status, and a bounded denial summary for the current/most recent run. |
@@ -18,7 +19,9 @@ After updating the extension, run `/reload` to activate it.
 | `/safety log off` | Stop audit logging without deleting existing logs. |
 | `/safety log status` | Show audit mode, path, size limit, and reset behavior. |
 
-There is no disable/auto-approve mode, and no agent-callable tool for changing permissions or audit capture. The footer reports the current mode, audit mode when enabled, and blocked-attempt count.
+**For long sandboxed runs:** Set up isolation first. In the TUI or an RPC client, enter `/safety off` and check for `Safety: off` before starting work. Even destructive commands can run without prompting. This command does not create or verify a sandbox. Use `/safety interactive` to restore prompts or `/safety unattended` to deny guarded commands automatically. Switching modes does not stop jobs already running.
+
+There is no agent-callable tool for changing permissions or audit capture. The footer reports the current mode, audit mode when enabled, and blocked-attempt count.
 
 **Default: interactive.** Each approval request has a fixed 30-minute deadline, not a session-wide inactivity timer. Typing, scrolling, or sending other messages does not extend the deadline. When it expires:
 
@@ -33,7 +36,9 @@ Mode is **in memory only**: it lasts across turns, compaction, and subsequent pr
 
 ### Decision audit logging
 
-Audit logging is opt-in and independent from interactive/unattended approval mode. It resets to `off` whenever the extension runtime reloads or restarts. `catches` mode is intended for investigating false positives. `all` mode is intended for shorter diagnostic periods because reviewing allowed commands is necessary to find possible false negatives.
+Audit logging is opt-in, independent of the safety mode, and resets to `off` on reload or restart. With `/safety off`, the scanner runs only if logging is enabled. Commands that would require review are logged with outcome `guard-off`, not as user approvals. `/safety log off` stops logging without changing enforcement.
+
+`catches` mode is intended for investigating false positives. `all` mode is intended for shorter diagnostic periods because reviewing allowed commands is necessary to find possible false negatives.
 
 Logs are append-only JSONL files under:
 
@@ -136,6 +141,6 @@ node safety-guard/extension-test.ts \
 pi --no-extensions --offline --list-models -e ./safety-guard/index.ts
 ```
 
-The integration suite uses Pi's loader, real key parsing/width utilities, mocked UI/context, and Node's fake timers; no model, MCP, shell command, or real 30-minute wait is involved. It covers timeout transitions in TUI/RPC, late approvals, explicit mode changes, no-UI denial, retry-loop stopping, run summaries, shutdown/reload behavior, deliberate keys (including xterm modifyOtherKeys and CSI-u input), remapped navigation/cancellation, narrow rendering, and cached redraws. Node may print an experimental warning for its MockTimers API.
+The integration suite uses Pi's loader, real key parsing/width utilities, mocked UI/context, and Node's fake timers; no model, MCP, shell command, or real 30-minute wait is involved. It covers timeout transitions in TUI/RPC, late approvals, session-only off mode, pending approval cancellation, independent audit capture, no-UI denial, retry-loop stopping, run summaries, shutdown/reload behavior, deliberate keys (including xterm modifyOtherKeys and CSI-u input), remapped navigation/cancellation, narrow rendering, and cached redraws. Node may print an experimental warning for its MockTimers API.
 
 For a live smoke test after `/reload`, use harmless/nonexistent targets: verify an interactive guarded command can be denied, `/safety unattended` denies immediately while read-only commands still work, and `/safety interactive` restores prompting. Check both fullscreen and regular TUI layouts. The automated fake-clock tests exercise the full 30-minute expiry without lowering the production timeout.

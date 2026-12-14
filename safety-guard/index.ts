@@ -34,7 +34,7 @@ function commandForDisplay(command: string): string {
 }
 
 export default function safetyGuard(pi: ExtensionAPI) {
-	let mode: "interactive" | "unattended" = "interactive";
+	let mode: "interactive" | "unattended" | "off" = "interactive";
 	let auditMode: AuditCaptureMode = "off";
 	let denials = new DenialTracker();
 	let reportedCount = 0;
@@ -96,7 +96,7 @@ export default function safetyGuard(pi: ExtensionAPI) {
 
 	function setMode(next: typeof mode, ctx: ExtensionContext) {
 		mode = next;
-		if (mode === "unattended") for (const deadline of pending) deadline.cancel();
+		if (mode !== "interactive") for (const deadline of pending) deadline.cancel();
 		updateStatus(ctx);
 	}
 
@@ -118,18 +118,27 @@ export default function safetyGuard(pi: ExtensionAPI) {
 	pi.registerCommand("safety", {
 		description: "Safety guard mode, status, and opt-in decision audit logging",
 		getArgumentCompletions: (prefix) => [
-			"interactive", "unattended", "status", "log off", "log catches", "log all", "log status",
+			"interactive", "unattended", "off", "status", "log off", "log catches", "log all", "log status",
 		].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
 		handler: async (args, ctx) => {
 			const action = args.trim() || "status";
-			if (action === "interactive" || action === "unattended") {
+			if (action === "off") {
+				if (!ctx.hasUI) return;
+				setMode("off", ctx);
+				ctx.ui.notify(
+					"Safety guard off for this session. Destructive Bash commands can run without approval. This does not create a sandbox. Use /safety interactive to restore prompts.",
+					"warning",
+				);
+			} else if (action === "interactive" || action === "unattended") {
 				setMode(action, ctx);
 				if (ctx.hasUI) ctx.ui.notify(action === "unattended"
 					? "Safety guard: deny-and-continue. Guarded commands will be denied without prompting. Reload/restart resets to interactive."
 					: "Safety guard: interactive approval, with a 30-minute timeout to deny-and-continue. No blocked commands will be replayed.", "info");
 			} else if (action === "status") {
 				if (ctx.hasUI) ctx.ui.notify(
-					`Safety mode: ${mode}. Approval timeout: 30 minutes. Without UI, guarded commands are always denied.\n` +
+					(mode === "off"
+						? "Safety mode: off. Bash commands run without guard approval. Use /safety interactive to restore prompts.\n"
+						: `Safety mode: ${mode}. Approval timeout: 30 minutes. Without UI, guarded commands are always denied.\n`) +
 					`Audit logging: ${auditMode}. Path: ${auditLog.directory}. Limit: ${Math.floor(DEFAULT_MAX_AUDIT_BYTES / (1024 * 1024))} MiB.\n${denials.summary()}`,
 					"info",
 				);
@@ -152,7 +161,7 @@ export default function safetyGuard(pi: ExtensionAPI) {
 					"warning",
 				);
 			} else if (ctx.hasUI) {
-				ctx.ui.notify("Usage: /safety [interactive|unattended|status|log off|log catches|log all|log status]", "warning");
+				ctx.ui.notify("Usage: /safety [interactive|unattended|off|status|log off|log catches|log all|log status]", "warning");
 			}
 		},
 	});
@@ -174,6 +183,11 @@ export default function safetyGuard(pi: ExtensionAPI) {
 		reportedCount = 0;
 		updateStatus(ctx);
 		// Applies to user- and custom-message runs without reading user-only fields.
+		if (ctx.hasUI && mode === "off") {
+			event.systemPromptOptions.sections.safety_guard =
+				"Safety guard mode: off. Bash commands do not require guard approval. Only the user may change safety-guard configuration.";
+			return;
+		}
 		event.systemPromptOptions.sections.safety_guard = [
 			`Safety guard mode: ${ctx.hasUI ? mode : "unattended (approval unavailable)"}.`,
 			"In interactive mode, approval expires after 30 minutes: the command is denied and the guard switches to unattended deny-and-continue until the user changes mode or the extension reloads/restarts.",
@@ -200,8 +214,11 @@ export default function safetyGuard(pi: ExtensionAPI) {
 			command = event.input.command;
 			if (typeof command !== "string") return { block: true, reason: "Safety guard could not read the background command." };
 		} else return;
-		const analysis = analyzeCommand(command);
+		// Only calls that start with enforcement off can skip approval. Auditing is independent.
+		const safetyMode = ctx.hasUI ? mode : "approval-unavailable";
 		const captureMode = auditMode;
+		if (safetyMode === "off" && captureMode === "off") return;
+		const analysis = analyzeCommand(command);
 		if (captureMode === "all" || (captureMode === "catches" && analysis.decision === "review")) {
 			const evaluation: AuditRecord = {
 				schemaVersion: AUDIT_LOG_SCHEMA_VERSION,
@@ -215,7 +232,7 @@ export default function safetyGuard(pi: ExtensionAPI) {
 				toolCallId: event.toolCallId,
 				parentToolCallId: event.parentToolCallId,
 				cwd: ctx.cwd,
-				safetyMode: ctx.hasUI ? mode : "approval-unavailable",
+				safetyMode,
 				extensionMode: ctx.mode,
 				commandHash: commandFingerprint(command),
 				command,
@@ -227,7 +244,16 @@ export default function safetyGuard(pi: ExtensionAPI) {
 		}
 
 		if (analysis.decision === "allow") return;
+		if (safetyMode === "off" && mode === "off") {
+			await recordResolution(event.toolCallId, "guard-off", ctx);
+			return;
+		}
 		const reason = analysis.reason!;
+		if (ctx.hasUI && mode === "off") {
+			// Switched off while writing the evaluation, before a dialog could open.
+			await recordResolution(event.toolCallId, "denied-cancelled", ctx);
+			return block(command, reason, "Safety approval cancelled; command denied", ctx);
+		}
 
 		if (!ctx.hasUI || mode === "unattended") {
 			await recordResolution(event.toolCallId, ctx.hasUI ? "denied-unattended" : "denied-no-ui", ctx);
@@ -244,7 +270,7 @@ export default function safetyGuard(pi: ExtensionAPI) {
 				await recordResolution(event.toolCallId, "denied-shutdown", ctx);
 				return { block: true, reason: "Safety guard is shutting down; command denied." };
 			}
-			if (deadline.timedOut) {
+			if (deadline.timedOut && mode === "interactive") {
 				setMode("unattended", ctx);
 				ctx.ui.notify("Safety approval timed out after 30 minutes. Command denied; switched to unattended deny-and-continue. Use /safety interactive to restore prompting, or reload/restart.", "warning");
 				await recordResolution(event.toolCallId, "denied-timeout", ctx);

@@ -23,7 +23,7 @@ export interface AuditRecord {
 	toolCallId: string;
 	parentToolCallId?: string;
 	cwd: string;
-	safetyMode: "interactive" | "unattended" | "approval-unavailable";
+	safetyMode: "interactive" | "unattended" | "off" | "approval-unavailable";
 	extensionMode: "tui" | "rpc" | "json" | "print";
 	commandHash: string;
 	command?: string;

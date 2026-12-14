@@ -29,7 +29,7 @@ type Component = {
 	capturesViewportInput: boolean;
 };
 
-async function harness(mode: "tui" | "rpc" | "print" = "tui") {
+async function harness(mode: "tui" | "rpc" | "print" | "json" = "tui") {
 	const loaded = await loadExtensions([join(import.meta.dirname, "index.ts")], process.cwd());
 	assert.deepEqual(loaded.errors, []);
 	const extension = loaded.extensions[0];
@@ -56,7 +56,7 @@ async function harness(mode: "tui" | "rpc" | "print" = "tui") {
 		matches: (data: string, action: string) => data === keyMap[action],
 	};
 	const ctx = {
-		mode, hasUI: mode !== "print", signal: controller.signal, cwd: process.cwd(),
+		mode, hasUI: mode === "tui" || mode === "rpc", signal: controller.signal, cwd: process.cwd(),
 		sessionManager: {
 			getSessionId: () => "test-session",
 			getSessionFile: () => "/tmp/test-session.jsonl",
@@ -152,6 +152,67 @@ test("unattended denies guarded commands, preserves allowed commands, and suppli
 	assert.equal(h.messages.length, 1);
 	assert.deepEqual(h.messages[0].options, { triggerTurn: false });
 	assert.doesNotMatch(h.messages[0].content, /nonexistent-safety-guard-test/);
+});
+
+test("off skips both Bash gates across runs in UI sessions only, and can be reversed", async () => {
+	for (const mode of ["tui", "rpc"] as const) {
+		const h = await harness(mode);
+		await h.command("off");
+		assert.match(h.notifications.at(-1)!, /without approval/);
+		await h.command("status");
+		assert.match(h.notifications.at(-1)!, /Safety mode: off/);
+		for (const messageType of ["user", "custom"]) {
+			await h.emit("before_agent_start", { ...h.startEvent, messageType });
+			assert.match(h.statuses.at(-1)!, /Safety: off/);
+			assert.match(h.startEvent.systemPromptOptions.sections.safety_guard, /mode: off/);
+			assert.doesNotMatch(h.startEvent.systemPromptOptions.sections.safety_guard, /timeout|unattended/);
+			assert.equal(await h.tool(), undefined);
+			assert.equal(await h.tool("git push", "bash_background"), undefined);
+			await h.emit("agent_settled");
+		}
+		assert.equal(h.prompts, 0);
+		assert.equal(h.messages.length, 0);
+		assert.equal(h.aborts, 0);
+
+		await h.command("unattended");
+		assert.equal((await h.tool()).block, true);
+		await h.command("off");
+		await h.command("interactive");
+		const pending = h.tool();
+		if (mode === "tui") h.component.handleInput("x");
+		else h.rpcRespond(false);
+		assert.match((await pending).reason, /User declined/);
+		assert.equal(h.prompts, 1);
+	}
+});
+
+test("off cancels rather than approves pending commands and does not survive reload", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1000 });
+	for (const mode of ["tui", "rpc"] as const) {
+		const h = await harness(mode);
+		const pending = h.tool();
+		await h.command("off");
+		assert.match((await pending).reason, /cancelled/);
+		assert.equal(getEventListeners(h.controller.signal, "abort").length, 0);
+		t.mock.timers.tick(APPROVAL_TIMEOUT_MS);
+		assert.match(h.statuses.at(-1)!, /Safety: off/);
+		assert.equal(await h.tool("git push"), undefined);
+		await h.emit("session_shutdown");
+		const fresh = await harness(mode);
+		assert.match(fresh.statuses.at(-1)!, /Safety: interactive/);
+	}
+});
+
+test("off cannot disable enforcement without UI", async () => {
+	for (const mode of ["print", "json"] as const) {
+		const h = await harness(mode);
+		await h.command("off");
+		await h.emit("before_agent_start", h.startEvent);
+		assert.match(h.startEvent.systemPromptOptions.sections.safety_guard, /approval unavailable/);
+		assert.match((await h.tool()).reason, /approval is unavailable/);
+		assert.match((await h.tool("git push", "bash_background")).reason, /approval is unavailable/);
+		assert.equal(h.prompts, 0);
+	}
 });
 
 test("TUI timeout denies, changes mode, and subsequent prompts are skipped", async (t) => {
@@ -404,6 +465,9 @@ test("audit modes capture catches or all Bash decisions without affecting guard 
 	assert.equal((await h.tool("git push")).block, true);
 	await h.finishTool({ isError: true });
 
+	await h.command("off");
+	assert.equal(await h.tool("git push", "bash_background"), undefined);
+	await h.finishTool({ durationMs: 3 });
 	await h.command("log all");
 	assert.equal(await h.tool("git status"), undefined);
 	await h.finishTool({ durationMs: 4 });
@@ -417,9 +481,11 @@ test("audit modes capture catches or all Bash decisions without affecting guard 
 	assert.equal(files.length, 1);
 	const records = (await readFile(join(logDir, files[0]), "utf8")).trim().split("\n").map((line) => JSON.parse(line));
 	const evaluations = records.filter((record) => record.event === "evaluation");
-	assert.deepEqual(evaluations.map((record) => record.command), ["git push", "git status"]);
-	assert.deepEqual(evaluations.map((record) => record.captureMode), ["catches", "all"]);
-	assert.deepEqual(evaluations.map((record) => record.ruleId), ["git.state_change", "git.read_only"]);
+	assert.deepEqual(evaluations.map((record) => record.command), ["git push", "git push", "git status"]);
+	assert.deepEqual(evaluations.map((record) => record.captureMode), ["catches", "catches", "all"]);
+	assert.deepEqual(evaluations.map((record) => record.ruleId), ["git.state_change", "git.state_change", "git.read_only"]);
+	assert.deepEqual(evaluations.map((record) => record.safetyMode), ["unattended", "off", "off"]);
+	assert.ok(records.some((record) => record.event === "resolution" && record.outcome === "guard-off"));
 	assert.ok(records.some((record) => record.event === "resolution" && record.outcome === "denied-unattended"));
 	assert.ok(records.some((record) => record.event === "execution_end" && record.durationMs === 4));
 	assert.ok(records.every((record) => record.command !== "echo not-logged"));
